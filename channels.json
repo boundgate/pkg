@@ -1,10 +1,3 @@
 {
-  "channels": [
-    {
-      "abi": "FreeBSD:15:amd64",
-      "series": "26.7",
-      "channel": "test",
-      "release": "test-20261201"
-    }
-  ]
+  "channels": []
 }
