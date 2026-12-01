@@ -66,17 +66,26 @@ Neither `testing` nor `test` is configured on production firewalls.
 
 ## Publishing
 
-1. Attach the `.pkg` files (and optionally a `SHA256SUMS` file) to a GitHub
-   Release in this repository.
-2. Run the `publish` workflow with the release tag, ABI, series and channel
-   (`workflow_dispatch`, or `repository_dispatch` of type `publish` with the
-   same fields in `client_payload`). The workflow records the release in
-   `channels.json`.
-3. The `build` job runs in the `release` environment and waits for a
-   reviewer's approval. It downloads the assets of every channel, runs
-   `pkg repo` in a FreeBSD 15.1 VM, signs each catalogue, verifies it with
-   pkg against `fingerprints/Boundgate/`, and assembles the site.
+Publishing needs no token outside this repository: the `publish` workflow
+pulls new releases of [boundgate/core](https://github.com/boundgate/core).
+
+1. Every 15 minutes the workflow reads the releases of boundgate/core
+   through the public API. The newest full release is published in the
+   `latest` channel, the newest pre-release in `testing`, each once. A
+   release is taken only when the boundgate account published it, its tag
+   is signed and verified by GitHub, and its `.pkg` files match its
+   `SHA256SUMS`. When nothing is new the run ends within seconds; such runs
+   are removed by later runs, so the run list shows only real publishes.
+2. The `.pkg` files are copied into a release of this repository with the
+   same tag and the release is recorded in `channels.json`.
+3. The `build` job (environment `release`, which holds the signing key)
+   downloads the assets of every channel, runs `pkg repo` in a FreeBSD 15.1
+   VM, signs each catalogue, verifies it with pkg against
+   `fingerprints/Boundgate/`, and assembles the site.
 4. The `deploy` job publishes the site to GitHub Pages.
+
+A release of this repository can also be published by hand: run the
+workflow with its tag, ABI, series and channel (`workflow_dispatch`).
 
 A Pages deployment replaces the whole site, so the release assets are the
 permanent store; the site is rebuilt from them on every run.

@@ -3,19 +3,29 @@ name: publish
 # Builds the signed pkg(8) repository from the GitHub Release assets listed in
 # channels.json and deploys it to GitHub Pages (pkg.boundgate.org).
 #
-# - workflow_dispatch / repository_dispatch (type "publish") with a release
-#   tag: records that release for <abi>/<series>/<channel> in channels.json
-#   (or removes the channel), then rebuilds and deploys the whole site.
+# - schedule (every 15 minutes) / workflow_dispatch without a release: pulls
+#   new releases of boundgate/core (public API, this repository's own token):
+#   the newest full release goes to the "latest" channel, the newest
+#   pre-release to "testing", once each. A release is taken only when it was
+#   published by the boundgate account, its tag is signed and verified by
+#   GitHub, and its .pkg assets match its SHA256SUMS. The assets are copied
+#   into a release of this repository (the permanent store), recorded in
+#   channels.json, then the whole site is rebuilt and deployed. When nothing
+#   is new the run ends within seconds; such runs are deleted by later runs.
+# - workflow_dispatch with a release tag of this repository: records that
+#   release for <abi>/<series>/<channel> (or removes the channel), rebuilds.
 # - push to main touching the site inputs: rebuilds and deploys.
 #
-# The build job runs in the "release" environment: it holds the signing key
-# (secret PKG_SIGNING_KEY) and requires a reviewer's approval.
+# The build job runs in the "release" environment, which holds the signing
+# key (secret PKG_SIGNING_KEY).
 
 on:
+  schedule:
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       release:
-        description: "Release tag whose .pkg assets to publish (empty: rebuild from channels.json)"
+        description: "Release tag of this repository to publish (empty: pull new boundgate/core releases)"
         required: false
         default: ""
       abi:
@@ -35,8 +45,6 @@ on:
         description: "Remove this channel from the site instead of publishing"
         type: boolean
         default: false
-  repository_dispatch:
-    types: [publish]
   push:
     branches: [main]
     paths:
@@ -56,21 +64,109 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    # quick: two API calls when nothing is new, no checkout, no VM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+      release: ${{ steps.check.outputs.release }}
+      channel: ${{ steps.check.outputs.channel }}
+      source: ${{ steps.check.outputs.source }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_REPO: boundgate/core
+      PUBLISHER: boundgate
+      EVENT: ${{ github.event_name }}
+      INPUT_RELEASE: ${{ inputs.release }}
+      INPUT_REMOVE: ${{ inputs.remove }}
+      ABI: ${{ inputs.abi || 'FreeBSD:15:amd64' }}
+      SERIES: ${{ inputs.series || '26.7' }}
+    steps:
+      - name: New releases of boundgate/core
+        id: check
+        run: |
+          set -eu
+          if [ "$EVENT" = push ] || [ -n "$INPUT_RELEASE" ] || [ "$INPUT_REMOVE" = true ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          channels=$(gh api "repos/$GITHUB_REPOSITORY/contents/channels.json" -H "Accept: application/vnd.github.raw")
+          releases=$(gh api "repos/$SOURCE_REPO/releases?per_page=30")
+          for ch in latest testing; do
+            pre=false; [ "$ch" = testing ] && pre=true
+            rel=$(echo "$releases" | jq -c --argjson pre "$pre" '[.[] | select(.draft == false and .prerelease == $pre
+                    and (.tag_name | test("^v[0-9]{4}\\.[0-9]{2}\\.[0-9]{6}$")))] | sort_by(.published_at) | last // empty')
+            [ -n "$rel" ] || continue
+            tag=$(echo "$rel" | jq -r .tag_name)
+            current=$(echo "$channels" | jq -r --arg a "$ABI" --arg s "$SERIES" --arg c "$ch" \
+                      '.channels[] | select(.abi == $a and .series == $s and .channel == $c) | .release')
+            [ "$current" = "$tag" ] && continue
+            author=$(echo "$rel" | jq -r .author.login)
+            [ "$author" = "$PUBLISHER" ] || { echo "::error::$tag was published by $author, not $PUBLISHER"; exit 1; }
+            ref=$(gh api "repos/$SOURCE_REPO/git/ref/tags/$tag")
+            [ "$(echo "$ref" | jq -r .object.type)" = tag ] || { echo "::error::$tag is not an annotated (signed) tag"; exit 1; }
+            verified=$(gh api "repos/$SOURCE_REPO/git/tags/$(echo "$ref" | jq -r .object.sha)" --jq .verification.verified)
+            [ "$verified" = true ] || { echo "::error::the signature of tag $tag is not verified by GitHub"; exit 1; }
+            echo "new: $tag for $ABI/$SERIES/$ch (published by $author, signed tag verified)"
+            { echo "run=true"; echo "release=$tag"; echo "channel=$ch"; echo "source=$SOURCE_REPO"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          done
+          echo "nothing new"
+          echo "run=false" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the schedule active
+        if: github.event_name == 'schedule'
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/enable" || true
+
+      - name: Remove earlier runs that had nothing to do
+        if: steps.check.outputs.run == 'false'
+        run: |
+          set -u
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish.yml/runs?event=schedule&status=success&per_page=30" \
+                      --jq '.workflow_runs[].id'); do
+            [ "$id" = "$GITHUB_RUN_ID" ] && continue
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs" --jq '[.jobs[] | select(.name == "channels")][0].conclusion // ""')
+            [ "$state" = skipped ] && gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/runs/$id" > /dev/null && echo "removed run $id"
+          done
+          true
+
   channels:
+    needs: check
+    if: needs.check.outputs.run == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
     env:
-      RELEASE: ${{ inputs.release || github.event.client_payload.release }}
-      ABI: ${{ inputs.abi || github.event.client_payload.abi || 'FreeBSD:15:amd64' }}
-      SERIES: ${{ inputs.series || github.event.client_payload.series || '26.7' }}
-      CHANNEL: ${{ inputs.channel || github.event.client_payload.channel || 'latest' }}
-      REMOVE: ${{ inputs.remove || github.event.client_payload.remove || false }}
+      RELEASE: ${{ needs.check.outputs.release || inputs.release }}
+      SOURCE: ${{ needs.check.outputs.source }}
+      ABI: ${{ inputs.abi || 'FreeBSD:15:amd64' }}
+      SERIES: ${{ inputs.series || '26.7' }}
+      CHANNEL: ${{ needs.check.outputs.channel || inputs.channel || 'latest' }}
+      REMOVE: ${{ inputs.remove || false }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Copy the release from boundgate/core
+        if: env.SOURCE != ''
+        run: |
+          set -eu
+          echo "$RELEASE" | grep -Eq '^v[0-9]{4}\.[0-9]{2}\.[0-9]{6}$' || { echo "invalid release tag"; exit 1; }
+          dir=$(mktemp -d)
+          gh release download "$RELEASE" -R "$SOURCE" -p '*.pkg' -p SHA256SUMS -D "$dir"
+          (cd "$dir" && sha256sum -c SHA256SUMS)
+          ls "$dir"/boundgate-[0-9]*.pkg > /dev/null
+          if ! gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            pre=; [ "$CHANNEL" = testing ] && pre=--prerelease
+            gh release create "$RELEASE" -R "$GITHUB_REPOSITORY" $pre --target main --title "Boundgate ${RELEASE#v}" \
+              --notes "Packages of Boundgate ${RELEASE#v} (platform $SERIES), from https://github.com/$SOURCE/releases/tag/$RELEASE" \
+              "$dir"/*.pkg "$dir/SHA256SUMS"
+          fi
       - name: Update channels.json
         if: env.RELEASE != '' || env.REMOVE == 'true'
         run: |
