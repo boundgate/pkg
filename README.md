@@ -56,7 +56,7 @@ firewalls.
 | Path in this repository | Purpose |
 |---|---|
 | `channels.json` | which release's assets are published at `<abi>/<series>/<channel>` |
-| `fingerprints/Boundgate/{trusted,revoked}/` | fingerprint files, same layout as on the firewall |
+| `fingerprints/Boundgate/{trusted,revoked}/` | fingerprint files, same layout as on the firewall. pkg parses every file in both directories, so they hold fingerprint files only; `revoked/` is empty until the first rotation and is created by the scripts |
 | `keys/` | repository signing public keys (PEM) |
 | `repos/Boundgate.conf.sample` | client repository configuration, reference only |
 | `site/` | stylesheet of the site |

@@ -36,7 +36,7 @@ def main():
     keys = []
     for state in ("trusted", "revoked"):
         d = os.path.join("fingerprints", "Boundgate", state)
-        for name in sorted(os.listdir(d)):
+        for name in sorted(os.listdir(d)) if os.path.isdir(d) else []:
             if name.startswith("pkg.boundgate.org."):
                 keys.append((state, name, fingerprint(os.path.join(d, name))))
     trusted = [k for k in keys if k[0] == "trusted"]

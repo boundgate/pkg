@@ -13,6 +13,7 @@ mkdir -p "$out/keys"
 cp -R site/. "$out/"
 cp -R "$stage"/. "$out/"
 cp keys/*.pub "$out/keys/"
+mkdir -p fingerprints/Boundgate/revoked
 cp -R fingerprints "$out/keys/"
 cp repos/Boundgate.conf.sample "$out/keys/Boundgate.conf.sample"
 

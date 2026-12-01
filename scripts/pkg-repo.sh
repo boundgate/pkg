@@ -13,6 +13,9 @@ stage=$1
 : "${SIGN_PORT:?}"
 top=$(pwd)
 host_abi=$(pkg config abi)
+# pkg parses every file in trusted/ and revoked/; git does not keep the
+# empty revoked/ directory.
+mkdir -p fingerprints/Boundgate/revoked
 
 nc -z -w 5 "$SIGN_HOST" "$SIGN_PORT" || { echo "signing service not reachable" >&2; exit 1; }
 
