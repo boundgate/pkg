@@ -8,7 +8,9 @@ name: publish
 #   the newest full release goes to the "latest" channel, the newest
 #   pre-release to "testing", once each. A release is taken only when it was
 #   published by the boundgate account, its tag is signed and verified by
-#   GitHub, and its .pkg assets match its SHA256SUMS. The assets are copied
+#   GitHub, and its packages match the checksums (the package archive
+#   Boundgate-<version>-packages-amd64.tar, listed in the release's SHA256SUMS,
+#   holds the .pkg files and their SHA256SUMS). The packages are copied
 #   into a release of this repository (the permanent store), recorded in
 #   channels.json, then the whole site is rebuilt and deployed. When nothing
 #   is new the run ends within seconds; such runs are deleted by later runs.
@@ -165,7 +167,20 @@ jobs:
           set -eu
           echo "$RELEASE" | grep -Eq '^v[0-9]{4}\.[0-9]{2}\.[0-9]{6}$' || { echo "invalid release tag"; exit 1; }
           dir=$(mktemp -d)
-          gh release download "$RELEASE" -R "$SOURCE" -p '*.pkg' -p SHA256SUMS -D "$dir"
+          # the release's packages: one archive Boundgate-<version>-packages-amd64.tar listed in the release's
+          # SHA256SUMS (with its own SHA256SUMS of the packages inside), or (older releases) single .pkg files
+          gh release download "$RELEASE" -R "$SOURCE" -p SHA256SUMS -D "$dir"
+          archive="Boundgate-${RELEASE#v}-packages-amd64.tar"
+          if grep -q "  $archive\$" "$dir/SHA256SUMS"; then
+            gh release download "$RELEASE" -R "$SOURCE" -p "$archive" -D "$dir"
+            (cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS && rm SHA256SUMS)
+            tar -tf "$dir/$archive" | grep -Evq '^(\./)?([A-Za-z0-9._+-]+\.pkg|SHA256SUMS)?$' && {
+              echo "::error::$archive holds more than packages and SHA256SUMS"; exit 1; }
+            tar -xf "$dir/$archive" -C "$dir" --no-same-owner
+            rm "$dir/$archive"
+          else
+            gh release download "$RELEASE" -R "$SOURCE" -p '*.pkg' -D "$dir"
+          fi
           (cd "$dir" && sha256sum -c SHA256SUMS)
           ls "$dir"/boundgate-[0-9]*.pkg > /dev/null
           if ! gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
