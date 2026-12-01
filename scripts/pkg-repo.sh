@@ -4,19 +4,22 @@
 # pkg(8) against the fingerprints in this repository, the way a firewall does.
 #
 # Usage: scripts/pkg-repo.sh <staging-dir>
-# Environment: SIGN_HOST, SIGN_PORT (the runner-side signing service).
+# Environment: SIGN_HOST, SIGN_PORT (the runner-side signing service,
+# forwarded into the VM).
 set -eu
 
 stage=$1
-: "${SIGN_HOST:=10.0.2.2}"
+: "${SIGN_HOST:=127.0.0.1}"
 : "${SIGN_PORT:?}"
 top=$(pwd)
 host_abi=$(pkg config abi)
 
+nc -z -w 5 "$SIGN_HOST" "$SIGN_PORT" || { echo "signing service not reachable" >&2; exit 1; }
+
 find "$stage" -type d -name All | sort | while read -r all; do
 	dir=${all%/All}
 	echo "==> ${dir#"$stage"/}"
-	pkg repo "$dir" signing_command: nc -N "$SIGN_HOST" "$SIGN_PORT"
+	pkg repo "$dir" signing_command: nc -N -w 30 "$SIGN_HOST" "$SIGN_PORT"
 	# Pages artifacts must not contain symbolic links.
 	find "$dir" -type l -delete
 
@@ -34,7 +37,17 @@ Verify: {
   enabled: yes
 }
 CONF
-	pkg -R "$conf" update -f -r Verify
+	# pkg reports a bad or missing signature but may still exit 0, so check
+	# its output as well and compare the package count.
+	out=$(pkg -R "$conf" update -f -r Verify 2>&1) || { echo "$out"; exit 1; }
+	echo "$out"
+	if echo "$out" | grep -qiE 'signature|error|failed'; then
+		echo "catalogue verification failed" >&2
+		exit 1
+	fi
+	listed=$(pkg -R "$conf" rquery -r Verify '%n-%v' | wc -l | tr -d ' ')
+	files=$(find "$all" -name '*.pkg' | wc -l | tr -d ' ')
 	pkg -R "$conf" rquery -r Verify '    %n-%v'
+	[ "$listed" = "$files" ] || { echo "catalogue lists $listed of $files packages" >&2; exit 1; }
 	rm -rf "$conf" /var/db/pkg/repos/Verify
 done

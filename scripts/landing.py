@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Generate the landing page (index.html) of the package repository site.
+
+Usage: landing.py <site-dir>
+Reads channels.json, keys/ and fingerprints/ from the working directory.
+Only the "latest" channels are listed on the page.
+"""
+
+import html
+import json
+import os
+import re
+import sys
+
+REPO = "https://github.com/boundgate/pkg"
+DOCS = "https://docs.boundgate.org/"
+
+
+def fingerprint(path):
+    with open(path) as fh:
+        m = re.search(r'fingerprint:\s*"([0-9a-f]+)"', fh.read())
+    return m.group(1) if m else ""
+
+
+def key_date(key_id):
+    m = re.search(r"\.(\d{4})(\d{2})(\d{2})$", key_id)
+    return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else ""
+
+
+def main():
+    out = sys.argv[1]
+    e = html.escape
+    with open("channels.json") as fh:
+        channels = [c for c in json.load(fh)["channels"] if c["channel"] == "latest"]
+
+    keys = []
+    for state in ("trusted", "revoked"):
+        d = os.path.join("fingerprints", "Boundgate", state)
+        for name in sorted(os.listdir(d)):
+            if name.startswith("pkg.boundgate.org."):
+                keys.append((state, name, fingerprint(os.path.join(d, name))))
+    trusted = [k for k in keys if k[0] == "trusted"]
+    revoked = [k for k in keys if k[0] == "revoked"]
+
+    files = []
+    for root, _, names in os.walk(os.path.join(out, "keys")):
+        for n in names:
+            if n == "README":
+                continue
+            rel = os.path.relpath(os.path.join(root, n), out)
+            files.append(rel.replace(os.sep, "/"))
+    files.sort()
+
+    def file_desc(f):
+        if f.endswith(".pub"):
+            return "Public key (PEM)"
+        if "/trusted/" in f:
+            return "Fingerprint file, trusted"
+        if "/revoked/" in f:
+            return "Fingerprint file, revoked"
+        if f.endswith(".conf.sample"):
+            return "Repository configuration (reference only)"
+        return ""
+
+    p = []
+    p.append("""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boundgate package repository</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar">
+<span class="name">Boundgate</span><span>Package repository</span>
+<nav><a href="%s">Documentation</a><a href="%s">GitHub</a></nav>
+</div></header>
+<main>
+<h1>Boundgate package repository</h1>
+<p class="lead">The signed pkg(8) repository from which Boundgate firewalls install and update
+Boundgate's own packages. Firewalls use it automatically; there is nothing to download here by hand.</p>
+""" % (DOCS, REPO))
+
+    p.append("<h2>Signing key</h2>")
+    p.append("<p>Every repository catalogue is signed. Firewalls accept a catalogue only if the sha256 "
+             "fingerprint of its signing key is in their <code>trusted</code> fingerprint list.</p>")
+    for _, name, fp in trusted:
+        p.append('<div class="key"><span class="id">%s</span><span class="label">current</span>'
+                 '<span class="fp mono">sha256 %s</span>'
+                 '<span class="note">Created %s. RSA 4096. '
+                 '<a href="keys/%s.pub">Public key</a> &middot; '
+                 '<a href="keys/fingerprints/Boundgate/trusted/%s">Fingerprint file</a></span></div>'
+                 % (e(name), e(fp), e(key_date(name)), e(name), e(name)))
+    p.append('<p class="note">Key files never change. A new key gets a new dated file; during a '
+             'rotation the previous key\'s fingerprint moves to <code>revoked</code>.</p>')
+    if revoked:
+        p.append("<p>Revoked keys:</p><ul>")
+        for _, name, fp in revoked:
+            p.append('<li><span class="mono">%s</span> <span class="note mono">sha256 %s</span></li>'
+                     % (e(name), e(fp)))
+        p.append("</ul>")
+    p.append("<p>Check a downloaded public key with <code>sha256 -q pkg.boundgate.org.&lt;date&gt;.pub</code>.</p>")
+
+    p.append("<h2>Repositories</h2>")
+    p.append("<p>Path: <code>https://pkg.boundgate.org/${ABI}/&lt;series&gt;/latest</code>; "
+             "pkg expands <code>${ABI}</code> to the firewall's ABI.</p>")
+    if channels:
+        p.append("<table><tr><th>ABI</th><th>Series</th><th>Path</th></tr>")
+        for c in channels:
+            path = "%s/%s/%s/" % (c["abi"], c["series"], c["channel"])
+            p.append("<tr><td class='mono'>%s</td><td>%s</td><td class='mono'>/%s</td></tr>"
+                     % (e(c["abi"]), e(c["series"]), e(path)))
+        p.append("</table>")
+
+    p.append("<h2>Repository configuration</h2>")
+    p.append("<p>Boundgate images include the repository configuration and the fingerprints, installed by "
+             "the <code>boundgate-repo</code> package. The sample below is a <strong>reference only</strong>.</p>")
+    p.append("<pre><code>Boundgate: {\n"
+             "  url: \"https://pkg.boundgate.org/${ABI}/26.7/latest\",\n"
+             "  signature_type: \"fingerprints\",\n"
+             "  fingerprints: \"/usr/local/etc/pkg/fingerprints/Boundgate\",\n"
+             "  priority: 20,\n"
+             "  enabled: yes\n"
+             "}</code></pre>")
+
+    p.append("<h2>Files</h2><table><tr><th>File</th><th>Content</th></tr>")
+    for f in files:
+        p.append("<tr><td class='mono'><a href='%s'>%s</a></td><td>%s</td></tr>"
+                 % (e(f), e(f), e(file_desc(f))))
+    p.append("</table>")
+
+    p.append("""</main>
+<footer>Packages carry their own licences. OPNsense&reg; is a registered trademark of Deciso B.V.;
+Boundgate is not affiliated with or endorsed by Deciso B.V.</footer>
+</body>
+</html>
+""")
+    with open(os.path.join(out, "index.html"), "w") as fh:
+        fh.write("\n".join(p))
+
+
+if __name__ == "__main__":
+    main()

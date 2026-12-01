@@ -140,17 +140,26 @@ jobs:
           echo $! > /dev/shm/sign-server.pid
           sleep 1
           cat /dev/shm/sign-server.log
-      - name: Build and sign the catalogues (FreeBSD VM)
+      - name: Start FreeBSD VM
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           release: "15.1"
-          envs: "SIGN_PORT"
           usesh: true
+          copyback: false
           prepare: |
             pkg -v || env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
-            pkg -v
           run: |
-            sh scripts/pkg-repo.sh stage
+            pkg -v
+            pkg config abi
+      - name: Build and sign the catalogues
+        # The signing service is forwarded into the VM over the action's ssh
+        # connection (ssh -R), so only its port is reachable from the VM.
+        run: |
+          set -eu
+          ssh -o ExitOnForwardFailure=yes -R "127.0.0.1:${SIGN_PORT}:127.0.0.1:${SIGN_PORT}" freebsd \
+            "cd '$GITHUB_WORKSPACE' && SIGN_HOST=127.0.0.1 SIGN_PORT=${SIGN_PORT} sh scripts/pkg-repo.sh stage"
+          rm -rf stage
+          ssh freebsd "cd '$GITHUB_WORKSPACE' && tar -cf - stage" | tar -xf -
       - name: Stop signing service
         if: always()
         run: |

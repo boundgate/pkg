@@ -1,0 +1,41 @@
+:root {
+  --bg: #ffffff; --fg: #1f2328; --muted: #5f6b73; --line: #e2e6e9;
+  --primary: #546e7a; --primary-fg: #ffffff; --accent: #3f51b5;
+  --code-bg: #f5f6f7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e2129; --fg: #e3e6eb; --muted: #9aa3ad; --line: #343946;
+    --primary: #37474f; --accent: #8c9eff; --code-bg: #262a34;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+header { background: var(--primary); color: var(--primary-fg); box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+header .bar { max-width: 56rem; margin: 0 auto; padding: .9rem 1.25rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+header .name { font-weight: 700; font-size: 1.1rem; }
+header nav { margin-left: auto; display: flex; gap: 1.25rem; }
+header a { color: var(--primary-fg); text-decoration: none; opacity: .9; }
+header a:hover { opacity: 1; text-decoration: underline; }
+main { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; }
+h1 { font-weight: 400; font-size: 2rem; margin: 1rem 0 .5rem; }
+h2 { font-weight: 500; font-size: 1.3rem; margin: 2.2rem 0 .6rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line); }
+p.lead { color: var(--muted); font-size: 1.05rem; margin-top: 0; }
+a { color: var(--accent); }
+code, pre, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
+code { background: var(--code-bg); padding: .1em .35em; border-radius: 3px; }
+pre { background: var(--code-bg); padding: .8rem 1rem; border-radius: 4px; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+.key { border: 1px solid var(--line); border-left: 4px solid var(--primary); border-radius: 4px; padding: .9rem 1.1rem; margin: .8rem 0; }
+.key .id { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.key .fp { display: block; word-break: break-all; margin: .4rem 0; font-size: .95em; }
+.note { color: var(--muted); font-size: .92rem; }
+.label { display: inline-block; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+  padding: .05rem .45rem; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); margin-left: .5rem; vertical-align: middle; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+th, td { text-align: left; padding: .45rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; }
+footer { max-width: 56rem; margin: 0 auto; padding: 1.5rem 1.25rem 2.5rem; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
