@@ -1,0 +1,14 @@
+# /usr/local/etc/pkg/repos/Boundgate.conf
+#
+# Written by the boundgate-repo package; shown here for reference.
+# The fingerprints directory holds trusted/ and revoked/ (see fingerprints/ in
+# this repository). Priority 20 places this repository above the upstream
+# repository (priority 11) for the packages it contains.
+
+Boundgate: {
+  url: "https://pkg.boundgate.org/${ABI}/26.7/latest",
+  signature_type: "fingerprints",
+  fingerprints: "/usr/local/etc/pkg/fingerprints/Boundgate",
+  priority: 20,
+  enabled: yes
+}

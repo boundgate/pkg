@@ -1,0 +1,178 @@
+name: publish
+
+# Builds the signed pkg(8) repository from the GitHub Release assets listed in
+# channels.json and deploys it to GitHub Pages (pkg.boundgate.org).
+#
+# - workflow_dispatch / repository_dispatch (type "publish") with a release
+#   tag: records that release for <abi>/<series>/<channel> in channels.json
+#   (or removes the channel), then rebuilds and deploys the whole site.
+# - push to main touching the site inputs: rebuilds and deploys.
+#
+# The build job runs in the "release" environment: it holds the signing key
+# (secret PKG_SIGNING_KEY) and requires a reviewer's approval.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Release tag whose .pkg assets to publish (empty: rebuild from channels.json)"
+        required: false
+        default: ""
+      abi:
+        description: "Package ABI"
+        required: false
+        default: "FreeBSD:15:amd64"
+      series:
+        description: "Platform series"
+        required: false
+        default: "26.7"
+      channel:
+        description: "Channel"
+        type: choice
+        options: [latest, test]
+        default: latest
+      remove:
+        description: "Remove this channel from the site instead of publishing"
+        type: boolean
+        default: false
+  repository_dispatch:
+    types: [publish]
+  push:
+    branches: [main]
+    paths:
+      - channels.json
+      - site/**
+      - keys/**
+      - fingerprints/**
+      - repos/**
+      - scripts/**
+      - .github/workflows/publish.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  channels:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+    env:
+      RELEASE: ${{ inputs.release || github.event.client_payload.release }}
+      ABI: ${{ inputs.abi || github.event.client_payload.abi || 'FreeBSD:15:amd64' }}
+      SERIES: ${{ inputs.series || github.event.client_payload.series || '26.7' }}
+      CHANNEL: ${{ inputs.channel || github.event.client_payload.channel || 'latest' }}
+      REMOVE: ${{ inputs.remove || github.event.client_payload.remove || false }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update channels.json
+        if: env.RELEASE != '' || env.REMOVE == 'true'
+        run: |
+          set -eu
+          echo "$ABI" | grep -Eq '^FreeBSD:[0-9]+:([a-z0-9_]+|\*)$' || { echo "invalid abi"; exit 1; }
+          echo "$SERIES" | grep -Eq '^[0-9]+\.[0-9]+$' || { echo "invalid series"; exit 1; }
+          echo "$CHANNEL" | grep -Eq '^(latest|test)$' || { echo "invalid channel"; exit 1; }
+          if [ "$REMOVE" = true ]; then
+            jq --arg a "$ABI" --arg s "$SERIES" --arg c "$CHANNEL" \
+              '.channels |= map(select((.abi == $a and .series == $s and .channel == $c) | not))' \
+              channels.json > channels.new
+            msg="Remove channel $ABI/$SERIES/$CHANNEL"
+          else
+            echo "$RELEASE" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "invalid release tag"; exit 1; }
+            gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null
+            jq --arg a "$ABI" --arg s "$SERIES" --arg c "$CHANNEL" --arg r "$RELEASE" \
+              '.channels |= (map(select((.abi == $a and .series == $s and .channel == $c) | not))
+                 + [{abi: $a, series: $s, channel: $c, release: $r}] | sort_by(.abi, .series, .channel))' \
+              channels.json > channels.new
+            msg="Publish release $RELEASE as $ABI/$SERIES/$CHANNEL"
+          fi
+          mv channels.new channels.json
+          if git diff --quiet channels.json; then
+            echo "channels.json unchanged"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "$msg" channels.json
+            git push origin HEAD:main
+          fi
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: channels
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SIGN_PORT: "8417"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.channels.outputs.sha }}
+      - name: Stage release assets
+        run: scripts/stage.sh stage
+      - name: Start signing service
+        env:
+          PKG_SIGNING_KEY: ${{ secrets.PKG_SIGNING_KEY }}
+        run: |
+          set -eu
+          [ -n "$PKG_SIGNING_KEY" ] || { echo "PKG_SIGNING_KEY is not set"; exit 1; }
+          umask 077
+          key=$(mktemp -p /dev/shm pkgkey.XXXXXX)
+          printf '%s\n' "$PKG_SIGNING_KEY" > "$key"
+          openssl pkey -in "$key" -pubout -out /dev/shm/pkgkey.pub
+          # The key must belong to a trusted fingerprint in this repository.
+          fp=$(sha256sum /dev/shm/pkgkey.pub | cut -d' ' -f1)
+          grep -rqx "fingerprint: \"$fp\"" fingerprints/Boundgate/trusted || {
+            echo "signing key does not match a trusted fingerprint"; exit 1; }
+          grep -rqx "fingerprint: \"$fp\"" fingerprints/Boundgate/revoked && {
+            echo "signing key is revoked"; exit 1; }
+          echo "signing key fingerprint: $fp"
+          echo "PKG_KEY_FILE=$key" >> "$GITHUB_ENV"
+          nohup python3 scripts/sign-server.py "$SIGN_PORT" "$key" /dev/shm/pkgkey.pub \
+            > /dev/shm/sign-server.log 2>&1 &
+          echo $! > /dev/shm/sign-server.pid
+          sleep 1
+          cat /dev/shm/sign-server.log
+      - name: Build and sign the catalogues (FreeBSD VM)
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: "15.1"
+          envs: "SIGN_PORT"
+          usesh: true
+          prepare: |
+            pkg -v || env ASSUME_ALWAYS_YES=yes pkg bootstrap -f
+            pkg -v
+          run: |
+            sh scripts/pkg-repo.sh stage
+      - name: Stop signing service
+        if: always()
+        run: |
+          [ -f /dev/shm/sign-server.pid ] && kill "$(cat /dev/shm/sign-server.pid)" || true
+          [ -f /dev/shm/sign-server.log ] && cat /dev/shm/sign-server.log || true
+          [ -n "${PKG_KEY_FILE:-}" ] && shred -u "$PKG_KEY_FILE" || true
+          rm -f /dev/shm/pkgkey.pub
+      - name: Assemble site
+        run: scripts/site.sh stage _site
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
