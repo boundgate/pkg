@@ -80,6 +80,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       SOURCE_REPO: boundgate/core
       PUBLISHER: boundgate
+      PUBLISHER_EMAIL: 363544201+boundgate@users.noreply.github.com
       EVENT: ${{ github.event_name }}
       INPUT_RELEASE: ${{ inputs.release }}
       INPUT_REMOVE: ${{ inputs.remove }}
@@ -105,13 +106,19 @@ jobs:
             current=$(echo "$channels" | jq -r --arg a "$ABI" --arg s "$SERIES" --arg c "$ch" \
                       '.channels[] | select(.abi == $a and .series == $s and .channel == $c) | .release')
             [ "$current" = "$tag" ] && continue
+            # the release is created by the account itself or by boundgate/core's release workflow; the tag
+            # must be signed by the account (signature verified by GitHub against its registered keys)
             author=$(echo "$rel" | jq -r .author.login)
-            [ "$author" = "$PUBLISHER" ] || { echo "::error::$tag was published by $author, not $PUBLISHER"; exit 1; }
+            case "$author" in "$PUBLISHER"|github-actions\[bot\]) ;; *)
+              echo "::error::$tag was published by $author"; exit 1 ;; esac
             ref=$(gh api "repos/$SOURCE_REPO/git/ref/tags/$tag")
             [ "$(echo "$ref" | jq -r .object.type)" = tag ] || { echo "::error::$tag is not an annotated (signed) tag"; exit 1; }
-            verified=$(gh api "repos/$SOURCE_REPO/git/tags/$(echo "$ref" | jq -r .object.sha)" --jq .verification.verified)
-            [ "$verified" = true ] || { echo "::error::the signature of tag $tag is not verified by GitHub"; exit 1; }
-            echo "new: $tag for $ABI/$SERIES/$ch (published by $author, signed tag verified)"
+            tagobj=$(gh api "repos/$SOURCE_REPO/git/tags/$(echo "$ref" | jq -r .object.sha)")
+            [ "$(echo "$tagobj" | jq -r .verification.verified)" = true ] || {
+              echo "::error::the signature of tag $tag is not verified by GitHub"; exit 1; }
+            [ "$(echo "$tagobj" | jq -r .tagger.email)" = "$PUBLISHER_EMAIL" ] || {
+              echo "::error::tag $tag was not signed by $PUBLISHER"; exit 1; }
+            echo "new: $tag for $ABI/$SERIES/$ch (release by $author, tag signed by $PUBLISHER and verified)"
             { echo "run=true"; echo "release=$tag"; echo "channel=$ch"; echo "source=$SOURCE_REPO"; } >> "$GITHUB_OUTPUT"
             exit 0
           done

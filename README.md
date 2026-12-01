@@ -72,8 +72,9 @@ pulls new releases of [boundgate/core](https://github.com/boundgate/core).
 1. Every 15 minutes the workflow reads the releases of boundgate/core
    through the public API. The newest full release is published in the
    `latest` channel, the newest pre-release in `testing`, each once. A
-   release is taken only when the boundgate account published it, its tag
-   is signed and verified by GitHub, and its `.pkg` files match its
+   release is taken only when its tag is signed by the boundgate account and
+   verified by GitHub, the release was created by that account or by the
+   release workflow of boundgate/core, and its `.pkg` files match its
    `SHA256SUMS`. When nothing is new the run ends within seconds; such runs
    are removed by later runs, so the run list shows only real publishes.
 2. The `.pkg` files are copied into a release of this repository with the
