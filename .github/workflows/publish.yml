@@ -124,6 +124,20 @@ jobs:
             { echo "run=true"; echo "release=$tag"; echo "channel=$ch"; echo "source=$SOURCE_REPO"; } >> "$GITHUB_OUTPUT"
             exit 0
           done
+          # a recorded release whose build or deployment failed is not on the site yet: rebuild
+          for row in $(echo "$channels" | jq -r '.channels[] | select(.release | test("^v[0-9]")) | "\(.abi)|\(.series)|\(.channel)|\(.release)"'); do
+            IFS='|' read -r a s c r <<< "$row"
+            tmp=$(mktemp -d)
+            live=$(curl -sSf "https://pkg.boundgate.org/$a/$s/$c/packagesite.pkg" -o "$tmp/p.pkg" 2>/dev/null \
+                   && tar -xf "$tmp/p.pkg" -C "$tmp" packagesite.yaml 2>/dev/null \
+                   && jq -r 'select(.name == "boundgate") | .version' "$tmp/packagesite.yaml" || true)
+            rm -rf "$tmp"
+            if [ "$live" != "${r#v}" ]; then
+              echo "$a/$s/$c lists boundgate ${live:-nothing}, recorded release $r: rebuilding the site"
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
           echo "nothing new"
           echo "run=false" >> "$GITHUB_OUTPUT"
 
