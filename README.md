@@ -54,8 +54,7 @@ change of hosting is done in DNS only.
 
 Channels: `mature` holds the Mature release of a series (a build promoted in
 boundgate/core) and is what firewalls use by default; `feature` holds the
-newest build (every build that passed the release pipeline) for firewalls set
-to the Feature channel in System > Firmware > Settings. `latest` is the
+newest build (every build that passed the release pipeline). `latest` is the
 earlier name of `mature` and always holds the same release (firewalls
 installed before the channels existed use it until their `boundgate-repo`
 package is updated). `test` is used only to verify the publishing chain.

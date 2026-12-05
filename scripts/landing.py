@@ -175,8 +175,7 @@ def main():
     p.append('<article class="card"><h3>Boundgate.conf <span class="chip">Reference only</span></h3>')
     p.append('<p>Path: <code>https://pkg.boundgate.org/${ABI}/&lt;series&gt;/&lt;channel&gt;</code>; '
              'pkg expands <code>${ABI}</code> to the firewall\'s ABI. Channels: <code>mature</code> holds the '
-             'Mature release and is the default; <code>feature</code> holds every build and is used by '
-             'firewalls set to the Feature channel in System &gt; Firmware &gt; Settings.</p>')
+             'Mature release, which firewalls install; <code>feature</code> holds the newest build.</p>')
     if channels:
         p.append('<div class="table-wrap"><table class="table"><thead><tr><th>ABI</th><th>Series</th>'
                  '<th>Channel</th><th>Version</th><th>Path</th></tr></thead><tbody>')

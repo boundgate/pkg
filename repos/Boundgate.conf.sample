@@ -5,8 +5,7 @@
 # this repository). Priority 20 places this repository above the upstream
 # repository (priority 11) for the packages it contains.
 #
-# Release channels: "mature" (the default, Mature releases only) and "feature"
-# (every build). The Feature channel is chosen in System > Firmware > Settings.
+# Release channel: "mature" (Mature releases).
 
 Boundgate: {
   url: "https://pkg.boundgate.org/${ABI}/26.7/mature",
