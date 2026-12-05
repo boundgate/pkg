@@ -5,8 +5,11 @@ name: publish
 #
 # - schedule (every 15 minutes) / workflow_dispatch without a release: pulls
 #   new releases of boundgate/core (public API, this repository's own token):
-#   the newest full release goes to the "latest" channel, the newest
-#   pre-release to "testing", once each. A release is taken only when it was
+#   the Mature release (newest full release) goes to the "mature" channel
+#   (and to "latest", its earlier name, which firewalls installed before the
+#   channels existed still use) and is added to the list of Mature releases
+#   (mature.json); the newest build (Feature or Mature) goes to the "feature"
+#   channel. A release is taken only when it was
 #   published by the boundgate account, its tag is signed and verified by
 #   GitHub, and its packages match the checksums (the package archive
 #   Boundgate-<version>-packages-amd64.tar, listed in the release's SHA256SUMS,
@@ -41,8 +44,8 @@ on:
       channel:
         description: "Channel"
         type: choice
-        options: [latest, testing, test]
-        default: latest
+        options: [mature, feature, latest, test]
+        default: mature
       remove:
         description: "Remove this channel from the site instead of publishing"
         type: boolean
@@ -75,9 +78,7 @@ jobs:
       actions: write
     outputs:
       run: ${{ steps.check.outputs.run }}
-      release: ${{ steps.check.outputs.release }}
-      channel: ${{ steps.check.outputs.channel }}
-      source: ${{ steps.check.outputs.source }}
+      updates: ${{ steps.check.outputs.updates }}
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE_REPO: boundgate/core
@@ -98,11 +99,14 @@ jobs:
             exit 0
           fi
           channels=$(gh api "repos/$GITHUB_REPOSITORY/contents/channels.json" -H "Accept: application/vnd.github.raw")
-          releases=$(gh api "repos/$SOURCE_REPO/releases?per_page=30")
-          for ch in latest testing; do
-            pre=false; [ "$ch" = testing ] && pre=true
-            rel=$(echo "$releases" | jq -c --argjson pre "$pre" '[.[] | select(.draft == false and .prerelease == $pre
-                    and (.tag_name | test("^v[0-9]{4}\\.[0-9]{2}\\.[0-9]{6}$")))] | sort_by(.published_at) | last // empty')
+          releases=$(gh api "repos/$SOURCE_REPO/releases?per_page=100" | jq -c '[.[] | select(.draft == false
+                     and (.tag_name | test("^v[0-9]{4}\\.[0-9]{2}\\.[0-9]{6}$")))] | sort_by(.tag_name)')
+          # Mature: the newest full release; Feature: the newest build (pre-release or full release)
+          mature=$(echo "$releases" | jq -c '[.[] | select(.prerelease == false)] | last // empty')
+          feature=$(echo "$releases" | jq -c 'last // empty')
+          updates='[]'
+          for pair in "mature:$mature" "latest:$mature" "feature:$feature"; do
+            ch=${pair%%:*}; rel=${pair#*:}
             [ -n "$rel" ] || continue
             tag=$(echo "$rel" | jq -r .tag_name)
             current=$(echo "$channels" | jq -r --arg a "$ABI" --arg s "$SERIES" --arg c "$ch" \
@@ -121,9 +125,12 @@ jobs:
             [ "$(echo "$tagobj" | jq -r .tagger.email)" = "$PUBLISHER_EMAIL" ] || {
               echo "::error::tag $tag was not signed by $PUBLISHER"; exit 1; }
             echo "new: $tag for $ABI/$SERIES/$ch (release by $author, tag signed by $PUBLISHER and verified)"
-            { echo "run=true"; echo "release=$tag"; echo "channel=$ch"; echo "source=$SOURCE_REPO"; } >> "$GITHUB_OUTPUT"
-            exit 0
+            updates=$(echo "$updates" | jq -c --arg c "$ch" --arg r "$tag" '. + [{channel: $c, release: $r}]')
           done
+          if [ "$updates" != '[]' ]; then
+            { echo "run=true"; echo "updates=$updates"; } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # a recorded release whose build or deployment failed is not on the site yet: rebuild
           for row in $(echo "$channels" | jq -r '.channels[] | select(.release | test("^v[0-9]")) | "\(.abi)|\(.series)|\(.channel)|\(.release)"'); do
             IFS='|' read -r a s c r <<< "$row"
@@ -166,19 +173,22 @@ jobs:
     outputs:
       sha: ${{ steps.commit.outputs.sha }}
     env:
-      RELEASE: ${{ needs.check.outputs.release || inputs.release }}
-      SOURCE: ${{ needs.check.outputs.source }}
+      # pulled releases of boundgate/core: [{channel, release}, ...]; or one release of this repository (dispatch)
+      UPDATES: ${{ needs.check.outputs.updates || '' }}
+      SOURCE: boundgate/core
+      RELEASE: ${{ inputs.release }}
       ABI: ${{ inputs.abi || 'FreeBSD:15:amd64' }}
       SERIES: ${{ inputs.series || '26.7' }}
-      CHANNEL: ${{ needs.check.outputs.channel || inputs.channel || 'latest' }}
+      CHANNEL: ${{ inputs.channel || 'mature' }}
       REMOVE: ${{ inputs.remove || false }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Copy the release from boundgate/core
-        if: env.SOURCE != ''
+      - name: Copy the releases from boundgate/core
+        if: env.UPDATES != ''
         run: |
           set -eu
+          for RELEASE in $(echo "$UPDATES" | jq -r '[.[].release] | unique | .[]'); do
           echo "$RELEASE" | grep -Eq '^v[0-9]{4}\.[0-9]{2}\.[0-9]{6}$' || { echo "invalid release tag"; exit 1; }
           dir=$(mktemp -d)
           # the release's packages: one archive Boundgate-<version>-packages-amd64.tar listed in the release's
@@ -198,33 +208,50 @@ jobs:
           (cd "$dir" && sha256sum -c SHA256SUMS)
           ls "$dir"/boundgate-[0-9]*.pkg > /dev/null
           if ! gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            pre=; [ "$CHANNEL" = testing ] && pre=--prerelease
-            gh release create "$RELEASE" -R "$GITHUB_REPOSITORY" $pre --target main --title "Boundgate ${RELEASE#v}" \
+            gh release create "$RELEASE" -R "$GITHUB_REPOSITORY" --latest=false --target main --title "Boundgate ${RELEASE#v}" \
               --notes "Packages of Boundgate ${RELEASE#v} (platform $SERIES), from https://github.com/$SOURCE/releases/tag/$RELEASE" \
               "$dir"/*.pkg "$dir/SHA256SUMS"
           fi
+          rm -rf "$dir"
+          done
       - name: Update channels.json
-        if: env.RELEASE != '' || env.REMOVE == 'true'
+        if: env.UPDATES != '' || env.RELEASE != '' || env.REMOVE == 'true'
         run: |
           set -eu
           echo "$ABI" | grep -Eq '^FreeBSD:[0-9]+:([a-z0-9_]+|\*)$' || { echo "invalid abi"; exit 1; }
           echo "$SERIES" | grep -Eq '^[0-9]+\.[0-9]+$' || { echo "invalid series"; exit 1; }
-          echo "$CHANNEL" | grep -Eq '^(latest|testing|test)$' || { echo "invalid channel"; exit 1; }
-          if [ "$REMOVE" = true ]; then
+          if [ -n "$UPDATES" ]; then
+            msg=""
+            for row in $(echo "$UPDATES" | jq -r '.[] | "\(.channel)|\(.release)"'); do
+              ch=${row%%|*}; rel=${row#*|}
+              echo "$ch" | grep -Eq '^(mature|feature|latest)$' || { echo "invalid channel"; exit 1; }
+              jq --arg a "$ABI" --arg s "$SERIES" --arg c "$ch" --arg r "$rel" \
+                '.channels |= (map(select((.abi == $a and .series == $s and .channel == $c) | not))
+                   + [{abi: $a, series: $s, channel: $c, release: $r}] | sort_by(.abi, .series, .channel))
+                 | if $c == "mature" then .mature = ((.mature // []) + [$r] | unique) else . end' \
+                channels.json > channels.new
+              mv channels.new channels.json
+              [ "$ch" = latest ] || msg="${msg:+$msg, }$ch $rel"
+            done
+            msg="Publish ${msg:-latest} ($ABI/$SERIES)"
+          elif [ "$REMOVE" = true ]; then
+            echo "$CHANNEL" | grep -Eq '^(mature|feature|latest|test)$' || { echo "invalid channel"; exit 1; }
             jq --arg a "$ABI" --arg s "$SERIES" --arg c "$CHANNEL" \
               '.channels |= map(select((.abi == $a and .series == $s and .channel == $c) | not))' \
               channels.json > channels.new
             msg="Remove channel $ABI/$SERIES/$CHANNEL"
           else
+            echo "$CHANNEL" | grep -Eq '^(mature|feature|latest|test)$' || { echo "invalid channel"; exit 1; }
             echo "$RELEASE" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "invalid release tag"; exit 1; }
             gh release view "$RELEASE" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null
             jq --arg a "$ABI" --arg s "$SERIES" --arg c "$CHANNEL" --arg r "$RELEASE" \
               '.channels |= (map(select((.abi == $a and .series == $s and .channel == $c) | not))
-                 + [{abi: $a, series: $s, channel: $c, release: $r}] | sort_by(.abi, .series, .channel))' \
+                 + [{abi: $a, series: $s, channel: $c, release: $r}] | sort_by(.abi, .series, .channel))
+               | if $c == "mature" then .mature = ((.mature // []) + [$r] | unique) else . end' \
               channels.json > channels.new
             msg="Publish release $RELEASE as $ABI/$SERIES/$CHANNEL"
           fi
-          mv channels.new channels.json
+          [ ! -f channels.new ] || mv channels.new channels.json
           if git diff --quiet channels.json; then
             echo "channels.json unchanged"
           else

@@ -4,7 +4,7 @@ robots.txt and sitemap.xml, which list only the landing page.
 
 Usage: landing.py <site-dir>
 Reads channels.json, keys/ and fingerprints/ from the working directory.
-Only the "latest" channels are listed on the page.
+Only the "mature" and "feature" channels are listed on the page.
 """
 
 import html
@@ -45,7 +45,8 @@ def main():
     out = sys.argv[1]
     e = html.escape
     with open("channels.json") as fh:
-        channels = [c for c in json.load(fh)["channels"] if c["channel"] == "latest"]
+        channels = [c for c in json.load(fh)["channels"] if c["channel"] in ("mature", "feature")]
+    channels.sort(key=lambda c: (c["abi"], c["series"], c["channel"] != "mature"))
 
     keys = []
     for state in ("trusted", "revoked"):
@@ -172,18 +173,22 @@ def main():
              '<p class="section-lead">Boundgate images include the repository configuration and the fingerprints, '
              'installed by the <code>boundgate-repo</code> package.</p></header>')
     p.append('<article class="card"><h3>Boundgate.conf <span class="chip">Reference only</span></h3>')
-    p.append('<p>Path: <code>https://pkg.boundgate.org/${ABI}/&lt;series&gt;/latest</code>; '
-             'pkg expands <code>${ABI}</code> to the firewall\'s ABI.</p>')
+    p.append('<p>Path: <code>https://pkg.boundgate.org/${ABI}/&lt;series&gt;/&lt;channel&gt;</code>; '
+             'pkg expands <code>${ABI}</code> to the firewall\'s ABI. Channels: <code>mature</code> holds the '
+             'Mature release and is the default; <code>feature</code> holds every build and is used by '
+             'firewalls set to the Feature channel in System &gt; Firmware &gt; Settings.</p>')
     if channels:
         p.append('<div class="table-wrap"><table class="table"><thead><tr><th>ABI</th><th>Series</th>'
-                 '<th>Path</th></tr></thead><tbody>')
+                 '<th>Channel</th><th>Version</th><th>Path</th></tr></thead><tbody>')
         for c in channels:
             path = "%s/%s/%s/" % (c["abi"], c["series"], c["channel"])
-            p.append('<tr><td class="mono">%s</td><td>%s</td><td class="mono">/%s</td></tr>'
-                     % (e(c["abi"]), e(c["series"]), e(path)))
+            version = c["release"].lstrip("v") + ("M" if c["channel"] == "mature" else "")
+            p.append('<tr><td class="mono">%s</td><td>%s</td><td>%s</td><td class="mono">%s</td>'
+                     '<td class="mono">/%s</td></tr>'
+                     % (e(c["abi"]), e(c["series"]), e(c["channel"].capitalize()), e(version), e(path)))
         p.append('</tbody></table></div>')
     p.append('<pre class="code" id="repo-config"><code>Boundgate: {\n'
-             '  url: "https://pkg.boundgate.org/${ABI}/26.7/latest",\n'
+             '  url: "https://pkg.boundgate.org/${ABI}/26.7/mature",\n'
              '  signature_type: "fingerprints",\n'
              '  fingerprints: "/usr/local/etc/pkg/fingerprints/Boundgate",\n'
              '  priority: 20,\n'

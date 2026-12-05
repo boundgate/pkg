@@ -3,14 +3,28 @@
     {
       "abi": "FreeBSD:15:amd64",
       "series": "26.7",
+      "channel": "feature",
+      "release": "v2026.12.050516"
+    },
+    {
+      "abi": "FreeBSD:15:amd64",
+      "series": "26.7",
       "channel": "latest",
       "release": "v2026.12.050516"
     },
     {
       "abi": "FreeBSD:15:amd64",
       "series": "26.7",
-      "channel": "testing",
-      "release": "v2026.12.011938"
+      "channel": "mature",
+      "release": "v2026.12.050516"
     }
+  ],
+  "mature": [
+    "v2026.12.011959",
+    "v2026.12.012132",
+    "v2026.12.020546",
+    "v2026.12.031333",
+    "v2026.12.050239",
+    "v2026.12.050516"
   ]
 }

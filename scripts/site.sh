@@ -17,6 +17,11 @@ mkdir -p fingerprints/Boundgate/revoked
 cp -R fingerprints "$out/keys/"
 cp repos/Boundgate.conf.sample "$out/keys/Boundgate.conf.sample"
 
+# the Mature releases (firewalls show a Mature release as <version>M): every release published in the
+# mature channel, and the current one
+jq '{current: ([.channels[] | select(.channel == "mature") | .release | ltrimstr("v")] | last),
+     mature: [(.mature // [])[] | ltrimstr("v")]}' channels.json > "$out/mature.json"
+
 python3 scripts/landing.py "$out"
 
 if find "$out" -type l | grep -q .; then

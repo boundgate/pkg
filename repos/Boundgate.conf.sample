@@ -4,9 +4,12 @@
 # The fingerprints directory holds trusted/ and revoked/ (see fingerprints/ in
 # this repository). Priority 20 places this repository above the upstream
 # repository (priority 11) for the packages it contains.
+#
+# Release channels: "mature" (the default, Mature releases only) and "feature"
+# (every build). The Feature channel is chosen in System > Firmware > Settings.
 
 Boundgate: {
-  url: "https://pkg.boundgate.org/${ABI}/26.7/latest",
+  url: "https://pkg.boundgate.org/${ABI}/26.7/mature",
   signature_type: "fingerprints",
   fingerprints: "/usr/local/etc/pkg/fingerprints/Boundgate",
   priority: 20,
