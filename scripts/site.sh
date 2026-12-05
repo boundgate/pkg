@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs on the CI runner. Assembles the Pages site from the signed staging
-# tree, the stylesheet, the public keys and the fingerprints, and generates
+# tree, the stylesheet and brand assets, the public keys and the fingerprints, and generates
 # the landing page.
 #
 # Usage: scripts/site.sh <staging-dir> <site-dir>
