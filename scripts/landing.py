@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Generate the landing page (index.html) of the package repository site.
+"""Generate the landing page (index.html) of the package repository site, and
+robots.txt and sitemap.xml, which list only the landing page.
 
 Usage: landing.py <site-dir>
 Reads channels.json, keys/ and fingerprints/ from the working directory.
@@ -11,9 +12,14 @@ import json
 import os
 import re
 import sys
+import time
 
 REPO = "https://github.com/boundgate/pkg"
 DOCS = "https://docs.boundgate.org/"
+SITE = "https://pkg.boundgate.org/"
+DESCRIPTION = ("Signed package repository of Boundgate, the free and open source "
+               "next-generation firewall: repository configuration, public keys and "
+               "fingerprints.")
 
 
 def fingerprint(path):
@@ -69,6 +75,8 @@ def main():
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Boundgate package repository</title>
+<meta name="description" content="%s">
+<link rel="canonical" href="%s">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -80,7 +88,7 @@ def main():
 <h1>Boundgate package repository</h1>
 <p class="lead">The signed pkg(8) repository from which Boundgate firewalls install and update
 Boundgate's own packages. Firewalls use it automatically; there is nothing to download here by hand.</p>
-""" % (DOCS, REPO))
+""" % (e(DESCRIPTION), SITE, DOCS, REPO))
 
     p.append("<h2>Signing key</h2>")
     p.append("<p>Every repository catalogue is signed. Firewalls accept a catalogue only if the sha256 "
@@ -138,6 +146,16 @@ Boundgate is not affiliated with or endorsed by Deciso B.V.</footer>
 """)
     with open(os.path.join(out, "index.html"), "w") as fh:
         fh.write("\n".join(p))
+
+    # search engines: the landing page only, not the repository trees
+    with open(os.path.join(out, "robots.txt"), "w") as fh:
+        fh.write("User-agent: *\nAllow: /$\nAllow: /index.html\nAllow: /style.css\nAllow: /keys/\nAllow: /sitemap.xml\n"
+                 "Disallow: /\n\nSitemap: %ssitemap.xml\n" % SITE)
+    with open(os.path.join(out, "sitemap.xml"), "w") as fh:
+        fh.write('<?xml version="1.0" encoding="UTF-8"?>\n'
+                 '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                 "  <url><loc>%s</loc><lastmod>%s</lastmod></url>\n"
+                 "</urlset>\n" % (SITE, time.strftime("%Y-%m-%d", time.gmtime())))
 
 
 if __name__ == "__main__":
