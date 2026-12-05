@@ -17,6 +17,12 @@ import time
 REPO = "https://github.com/boundgate/pkg"
 DOCS = "https://docs.boundgate.org/"
 SITE = "https://pkg.boundgate.org/"
+# Umami Cloud visitor statistics, cookieless; one website for boundgate.org,
+# docs.boundgate.org and pkg.boundgate.org (https://boundgate.org/privacy/)
+ANALYTICS = ('<script defer src="https://cloud.umami.is/script.js" '
+             'data-website-id="aea9f0e9-55da-4c23-a4ff-88703d5316cd" '
+             'data-domains="boundgate.org,docs.boundgate.org,pkg.boundgate.org" '
+             'data-exclude-search="true" data-do-not-track="true"></script>')
 DESCRIPTION = ("Signed package repository of Boundgate, the free and open source "
                "next-generation firewall: repository configuration, public keys and "
                "fingerprints.")
@@ -78,17 +84,18 @@ def main():
 <meta name="description" content="%s">
 <link rel="canonical" href="%s">
 <link rel="stylesheet" href="style.css">
+%s
 </head>
 <body>
 <header><div class="bar">
 <span class="name">Boundgate</span><span>Package repository</span>
-<nav><a href="%s">Documentation</a><a href="%s">GitHub</a></nav>
+<nav><a href="%s" data-umami-event="docs-click">Documentation</a><a href="%s" data-umami-event="github-click">GitHub</a></nav>
 </div></header>
 <main>
 <h1>Boundgate package repository</h1>
 <p class="lead">The signed pkg(8) repository from which Boundgate firewalls install and update
 Boundgate's own packages. Firewalls use it automatically; there is nothing to download here by hand.</p>
-""" % (e(DESCRIPTION), SITE, DOCS, REPO))
+""" % (e(DESCRIPTION), SITE, ANALYTICS, DOCS, REPO))
 
     p.append("<h2>Signing key</h2>")
     p.append("<p>Every repository catalogue is signed. Firewalls accept a catalogue only if the sha256 "
@@ -97,8 +104,9 @@ Boundgate's own packages. Firewalls use it automatically; there is nothing to do
         p.append('<div class="key"><span class="id">%s</span><span class="label">current</span>'
                  '<span class="fp mono">sha256 %s</span>'
                  '<span class="note">Created %s. RSA 4096. '
-                 '<a href="keys/%s.pub">Public key</a> &middot; '
-                 '<a href="keys/fingerprints/Boundgate/trusted/%s">Fingerprint file</a></span></div>'
+                 '<a href="keys/%s.pub" data-umami-event="fingerprint-view">Public key</a> &middot; '
+                 '<a href="keys/fingerprints/Boundgate/trusted/%s" data-umami-event="fingerprint-view">'
+                 'Fingerprint file</a></span></div>'
                  % (e(name), e(fp), e(key_date(name)), e(name), e(name)))
     p.append('<p class="note">Key files never change. A new key gets a new dated file; during a '
              'rotation the previous key\'s fingerprint moves to <code>revoked</code>.</p>')
@@ -124,7 +132,7 @@ Boundgate's own packages. Firewalls use it automatically; there is nothing to do
     p.append("<h2>Repository configuration</h2>")
     p.append("<p>Boundgate images include the repository configuration and the fingerprints, installed by "
              "the <code>boundgate-repo</code> package. The sample below is a <strong>reference only</strong>.</p>")
-    p.append("<pre><code>Boundgate: {\n"
+    p.append("<pre id=\"repo-config\"><code>Boundgate: {\n"
              "  url: \"https://pkg.boundgate.org/${ABI}/26.7/latest\",\n"
              "  signature_type: \"fingerprints\",\n"
              "  fingerprints: \"/usr/local/etc/pkg/fingerprints/Boundgate\",\n"
@@ -134,13 +142,21 @@ Boundgate's own packages. Firewalls use it automatically; there is nothing to do
 
     p.append("<h2>Files</h2><table><tr><th>File</th><th>Content</th></tr>")
     for f in files:
-        p.append("<tr><td class='mono'><a href='%s'>%s</a></td><td>%s</td></tr>"
-                 % (e(f), e(f), e(file_desc(f))))
+        event = "repo-setup-copy" if f.endswith(".conf.sample") else "fingerprint-view"
+        p.append("<tr><td class='mono'><a href='%s' data-umami-event='%s'>%s</a></td><td>%s</td></tr>"
+                 % (e(f), event, e(f), e(file_desc(f))))
     p.append("</table>")
 
     p.append("""</main>
 <footer>Packages carry their own licences. OPNsense&reg; is a registered trademark of Deciso B.V.;
-Boundgate is not affiliated with or endorsed by Deciso B.V.</footer>
+Boundgate is not affiliated with or endorsed by Deciso B.V.
+<a href="https://boundgate.org/privacy/">Privacy</a></footer>
+<script>
+// counts copying of the sample repository configuration (no content is sent)
+document.getElementById("repo-config").addEventListener("copy", function () {
+  if (window.umami) window.umami.track("repo-setup-copy");
+});
+</script>
 </body>
 </html>
 """)
