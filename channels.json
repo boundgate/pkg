@@ -4,7 +4,7 @@
       "abi": "FreeBSD:15:amd64",
       "series": "26.7",
       "channel": "feature",
-      "release": "v2026.12.052311"
+      "release": "v2026.12.060040"
     },
     {
       "abi": "FreeBSD:15:amd64",
